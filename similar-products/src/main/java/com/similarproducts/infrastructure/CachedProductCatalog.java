@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -40,44 +41,41 @@ class CachedProductCatalog implements ProductCatalog {
 
     @Override
     public List<String> similarIds(String productId) {
-        var answer = get(similarIds, productId, () -> {
-            try {
-                return new Answer<>(delegate.similarIds(productId), null);
-            } catch (ProductNotFoundException e) {
-                return new Answer<>(null, e);
-            }
-        });
-        if (answer.failure() != null) {
-            throw new ProductNotFoundException(productId);
-        }
-        return answer.value();
+        return cached(similarIds, productId, delegate::similarIds, ProductNotFoundException.class);
     }
 
     @Override
     public Product product(String productId) {
-        var answer = get(products, productId, () -> {
-            try {
-                return new Answer<>(delegate.product(productId), null);
-            } catch (ProductUnavailableException e) {
-                return new Answer<>(null, e);
-            }
-        });
-        if (answer.failure() instanceof ProductUnavailableException failure) {
-            throw new ProductUnavailableException(productId, failure.reason(), failure);
-        }
-        return answer.value();
+        return cached(products, productId, delegate::product, ProductUnavailableException.class);
     }
 
-    private static <T> T get(AsyncCache<String, T> cache, String key, Supplier<T> loader) {
+    /** @param worthRemembering failures that are cached; any other one is thrown and forgotten */
+    private static <T> T cached(AsyncCache<String, Answer<T>> cache, String key, Function<String, T> loader,
+            Class<? extends RuntimeException> worthRemembering) {
+        Supplier<Answer<T>> load = () -> {
+            try {
+                return new Answer<>(loader.apply(key), null);
+            } catch (RuntimeException e) {
+                if (worthRemembering.isInstance(e)) {
+                    return new Answer<>(null, e);
+                }
+                throw e;
+            }
+        };
+        Answer<T> answer;
         try {
-            return cache.get(key, (id, executor) -> CompletableFuture.supplyAsync(loader, executor)).join();
+            answer = cache.get(key, (id, executor) -> CompletableFuture.supplyAsync(load, executor)).join();
         } catch (CompletionException e) {
-            // Unexpected errors are not cached: the cache drops failed futures by itself.
+            // The cache drops failed futures by itself.
             if (e.getCause() instanceof RuntimeException cause) {
                 throw cause;
             }
             throw e;
         }
+        if (answer.failure() != null) {
+            throw answer.failure();
+        }
+        return answer.value();
     }
 
     private static <T> AsyncCache<String, Answer<T>> newCache(CacheProperties properties, Executor executor,

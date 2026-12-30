@@ -22,6 +22,8 @@ class ErrorHandler {
     @ExceptionHandler(CatalogUnavailableException.class)
     @ResponseStatus(HttpStatus.BAD_GATEWAY)
     void catalogUnavailable(CatalogUnavailableException e) {
-        log.error(e.getMessage(), e);
+        log.atWarn()
+                .addKeyValue("cause", String.valueOf(e.getCause()))
+                .log(e.getMessage());
     }
 }

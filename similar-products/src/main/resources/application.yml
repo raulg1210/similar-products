@@ -8,6 +8,20 @@ spring:
     virtual:
       enabled: true
 
+# One JSON object per line, with trace id and key-value fields. Remove it for plain text.
+logging:
+  structured:
+    format:
+      console: ecs
+
+# Metrics go to the InfluxDB of the provided docker-compose, shown in its Grafana.
+management:
+  influx:
+    metrics:
+      export:
+        db: k6
+        step: 10s
+
 similar-products:
   api:
     base-url: http://localhost:3001

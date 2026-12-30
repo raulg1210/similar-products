@@ -5,7 +5,6 @@ import com.similarproducts.domain.ProductCatalog;
 import com.similarproducts.domain.ProductUnavailableException;
 import com.similarproducts.domain.SimilarProducts;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -20,10 +19,12 @@ public class GetSimilarProducts {
 
     private final ProductCatalog catalog;
     private final Executor executor;
+    private final SimilarProductsMetrics metrics;
 
-    public GetSimilarProducts(ProductCatalog catalog, Executor executor) {
+    public GetSimilarProducts(ProductCatalog catalog, Executor executor, SimilarProductsMetrics metrics) {
         this.catalog = catalog;
         this.executor = executor;
+        this.metrics = metrics;
     }
 
     public SimilarProducts forProduct(String productId) {
@@ -35,16 +36,23 @@ public class GetSimilarProducts {
 
         var results = pending.stream().map(GetSimilarProducts::await).toList();
         var products = results.stream().flatMap(Optional::stream).toList();
-        return new SimilarProducts(products, products.size() < results.size());
+        var partial = products.size() < results.size();
+        metrics.answered(partial);
+        return new SimilarProducts(products, partial);
     }
 
     /** A similar product is complementary information: if it fails, it is left out, never silently. */
     private Optional<Product> find(String requestedId, String similarId) {
         try {
-            return Optional.of(Objects.requireNonNull(catalog.product(similarId)));
+            return Optional.of(catalog.product(similarId));
         } catch (ProductUnavailableException e) {
-            log.warn("Similar product omitted: productId={} similarId={} reason={}",
-                    requestedId, similarId, e.reason());
+            metrics.omitted(e.reason());
+            // Debug: the failing call itself is already logged as a warning, once, by the adapter.
+            log.atDebug()
+                    .addKeyValue("productId", requestedId)
+                    .addKeyValue("similarId", similarId)
+                    .addKeyValue("reason", e.reason())
+                    .log("Similar product omitted");
             return Optional.empty();
         }
     }

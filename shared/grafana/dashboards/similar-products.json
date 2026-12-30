@@ -1,0 +1,180 @@
+{
+  "uid": "similar-products",
+  "title": "Similar products",
+  "schemaVersion": 27,
+  "version": 1,
+  "refresh": "10s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "graph",
+      "title": "Respuestas parciales (proporción)",
+      "datasource": "myinfluxdb",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "query": "SELECT sum(\"sum\") / sum(\"count\") FROM \"similar_products_partial\" WHERE $timeFilter GROUP BY time(10s) fill(none)",
+          "resultFormat": "time_series",
+          "alias": "parciales"
+        }
+      ],
+      "yaxes": [
+        {
+          "format": "percentunit",
+          "min": 0
+        },
+        {
+          "format": "short",
+          "show": false
+        }
+      ],
+      "alert": {
+        "name": "Demasiadas respuestas parciales",
+        "message": "Más del 10% de las respuestas omiten algún producto. Revisar la API de productos.",
+        "frequency": "10s",
+        "for": "20s",
+        "noDataState": "ok",
+        "executionErrorState": "alerting",
+        "notifications": [],
+        "conditions": [
+          {
+            "type": "query",
+            "operator": {
+              "type": "and"
+            },
+            "query": {
+              "params": [
+                "A",
+                "1m",
+                "now"
+              ]
+            },
+            "reducer": {
+              "type": "avg",
+              "params": []
+            },
+            "evaluator": {
+              "type": "gt",
+              "params": [
+                0.1
+              ]
+            }
+          }
+        ]
+      },
+      "thresholds": [
+        {
+          "value": 0.1,
+          "op": "gt",
+          "colorMode": "critical",
+          "fill": true,
+          "line": true
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "graph",
+      "title": "Productos omitidos por causa",
+      "datasource": "myinfluxdb",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "query": "SELECT sum(\"value\") FROM \"similar_products_omitted\" WHERE $timeFilter GROUP BY time(10s), \"reason\" fill(0)",
+          "resultFormat": "time_series",
+          "alias": "$tag_reason"
+        }
+      ],
+      "yaxes": [
+        {
+          "format": "short",
+          "min": 0
+        },
+        {
+          "format": "short",
+          "show": false
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "graph",
+      "title": "Latencia media de /similar por estado",
+      "datasource": "myinfluxdb",
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "query": "SELECT sum(\"sum\") / sum(\"count\") FROM \"http_server_requests\" WHERE \"uri\" = '/product/{productId}/similar' AND $timeFilter GROUP BY time(10s), \"status\" fill(none)",
+          "resultFormat": "time_series",
+          "alias": "$tag_status"
+        }
+      ],
+      "yaxes": [
+        {
+          "format": "ms",
+          "min": 0
+        },
+        {
+          "format": "short",
+          "show": false
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "graph",
+      "title": "Llamadas a la API existente por estado",
+      "datasource": "myinfluxdb",
+      "gridPos": {
+        "x": 12,
+        "y": 9,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "query": "SELECT sum(\"count\") FROM \"http_client_requests\" WHERE $timeFilter GROUP BY time(10s), \"status\" fill(0)",
+          "resultFormat": "time_series",
+          "alias": "$tag_status"
+        }
+      ],
+      "yaxes": [
+        {
+          "format": "short",
+          "min": 0
+        },
+        {
+          "format": "short",
+          "show": false
+        }
+      ]
+    }
+  ]
+}

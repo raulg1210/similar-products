@@ -7,22 +7,17 @@ import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.serverError;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
-import static org.assertj.core.api.Assertions.assertThat;
 
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
-import java.io.IOException;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.http.HttpStatus;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.json.JsonAssert;
 import org.springframework.test.json.JsonCompareMode;
+import org.springframework.test.web.servlet.client.RestTestClient;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class SimilarProductsApiTest {
@@ -35,6 +30,8 @@ class SimilarProductsApiTest {
     static void pointToWireMock(DynamicPropertyRegistry registry) {
         registry.add("similar-products.api.base-url", existingApis::baseUrl);
         registry.add("similar-products.api.read-timeout", () -> "300ms");
+        // Test traffic must not end up in the dashboard.
+        registry.add("management.influx.metrics.export.enabled", () -> "false");
     }
 
     private static final String SHIRT = """
@@ -44,7 +41,7 @@ class SimilarProductsApiTest {
     int port;
 
     @Test
-    void returnsTheDetailOfEachSimilarProductInOrder() throws Exception {
+    void returnsTheDetailOfEachSimilarProductInOrder() {
         // As in the provided mocks, the ids come as numbers.
         existingApis.stubFor(get("/product/1/similarids").willReturn(okJson("[3,2]")));
         existingApis.stubFor(get("/product/2").willReturn(okJson(
@@ -55,70 +52,62 @@ class SimilarProductsApiTest {
                 {"id":"3","name":"Blazer","price":29.99,"availability":false}""")
                 .withFixedDelay(100)));
 
-        var response = call("/product/1/similar");
-
-        assertThat(response.statusCode()).isEqualTo(200);
-        assertThat(response.headers().firstValue("X-Partial-Response")).isEmpty();
-        JsonAssert.comparator(JsonCompareMode.STRICT).assertIsMatch(
-                """
-                [{"id":"3","name":"Blazer","price":29.99,"availability":false},
-                 {"id":"2","name":"Dress","price":19.99,"availability":true}]""",
-                response.body());
+        call("/product/1/similar")
+                .expectStatus().isOk()
+                .expectHeader().doesNotExist("X-Partial-Response")
+                .expectBody().json("""
+                        [{"id":"3","name":"Blazer","price":29.99,"availability":false},
+                         {"id":"2","name":"Dress","price":19.99,"availability":true}]""", JsonCompareMode.STRICT);
     }
 
     @Test
-    void returnsNotFoundWhenTheProductDoesNotExist() throws Exception {
+    void returnsNotFoundWhenTheProductDoesNotExist() {
         existingApis.stubFor(get("/product/99/similarids").willReturn(notFound()));
 
-        assertThat(call("/product/99/similar").statusCode()).isEqualTo(404);
+        call("/product/99/similar").expectStatus().isNotFound();
     }
 
     @Test
-    void leavesOutSimilarProductsThatFailOrAreTooSlow() throws Exception {
+    void leavesOutSimilarProductsThatFailOrAreTooSlow() {
         existingApis.stubFor(get("/product/4/similarids").willReturn(okJson("[1,5,6,7]")));
         existingApis.stubFor(get("/product/1").willReturn(okJson(SHIRT)));
         existingApis.stubFor(get("/product/5").willReturn(notFound()));
         existingApis.stubFor(get("/product/6").willReturn(serverError()));
         existingApis.stubFor(get("/product/7").willReturn(okJson(SHIRT).withFixedDelay(2000)));
 
-        var response = call("/product/4/similar");
-
-        assertThat(response.statusCode()).isEqualTo(200);
-        assertThat(response.headers().firstValue("X-Partial-Response")).hasValue("true");
-        JsonAssert.comparator(JsonCompareMode.STRICT).assertIsMatch("[" + SHIRT + "]", response.body());
+        call("/product/4/similar")
+                .expectStatus().isOk()
+                .expectHeader().valueEquals("X-Partial-Response", "true")
+                .expectHeader().exists("X-Trace-Id")
+                .expectBody().json("[" + SHIRT + "]", JsonCompareMode.STRICT);
     }
 
     @Test
-    void returnsBadGatewayWhenTheSimilarIdsFail() throws Exception {
+    void returnsBadGatewayWhenTheSimilarIdsFail() {
         existingApis.stubFor(get("/product/8/similarids").willReturn(serverError()));
 
-        assertThat(call("/product/8/similar").statusCode()).isEqualTo(502);
+        call("/product/8/similar").expectStatus().isEqualTo(HttpStatus.BAD_GATEWAY);
     }
 
     @Test
-    void returnsBadGatewayWhenTheSimilarIdsAreTooSlow() throws Exception {
+    void returnsBadGatewayWhenTheSimilarIdsAreTooSlow() {
         existingApis.stubFor(get("/product/10/similarids").willReturn(okJson("[1]").withFixedDelay(2000)));
 
-        assertThat(call("/product/10/similar").statusCode()).isEqualTo(502);
+        call("/product/10/similar").expectStatus().isEqualTo(HttpStatus.BAD_GATEWAY);
     }
 
     @Test
-    void doesNotCallTheExistingApisAgainForCachedData() throws Exception {
+    void doesNotCallTheExistingApisAgainForCachedData() {
         existingApis.stubFor(get("/product/20/similarids").willReturn(okJson("[21]")));
         existingApis.stubFor(get("/product/21").willReturn(okJson(SHIRT)));
 
         call("/product/20/similar");
-        var second = call("/product/20/similar");
-
-        assertThat(second.statusCode()).isEqualTo(200);
+        call("/product/20/similar").expectStatus().isOk();
         existingApis.verify(1, getRequestedFor(urlEqualTo("/product/20/similarids")));
         existingApis.verify(1, getRequestedFor(urlEqualTo("/product/21")));
     }
 
-    private HttpResponse<String> call(String path) throws IOException, InterruptedException {
-        try (var client = HttpClient.newHttpClient()) {
-            var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).build();
-            return client.send(request, HttpResponse.BodyHandlers.ofString());
-        }
+    private RestTestClient.ResponseSpec call(String path) {
+        return RestTestClient.bindToServer().baseUrl("http://localhost:" + port).build().get().uri(path).exchange();
     }
 }

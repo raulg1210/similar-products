@@ -2,17 +2,20 @@ package com.similarproducts.infrastructure;
 
 import com.github.benmanes.caffeine.cache.Ticker;
 import com.similarproducts.application.GetSimilarProducts;
+import com.similarproducts.application.SimilarProductsMetrics;
 import com.similarproducts.domain.ProductCatalog;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.Executor;
 import org.apache.hc.client5.http.config.ConnectionConfig;
 import org.apache.hc.client5.http.config.RequestConfig;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
 import org.apache.hc.core5.util.Timeout;
+import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.task.TaskDecorator;
 import org.springframework.http.client.HttpComponentsClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
@@ -23,13 +26,13 @@ class ProductCatalogConfiguration {
 
     @Bean
     ProductCatalog productCatalog(RestClient.Builder builder, ProductApiProperties properties,
-            CacheProperties cache, ExecutorService productCallsExecutor) {
+            CacheProperties cache, @Qualifier("applicationTaskExecutor") Executor executor) {
         var http = new HttpProductCatalog(builder
                 .baseUrl(properties.baseUrl())
                 .requestFactory(requestFactory(properties))
                 .build());
         return cache.enabled()
-                ? new CachedProductCatalog(http, cache, productCallsExecutor, Ticker.systemTicker())
+                ? new CachedProductCatalog(http, cache, executor, Ticker.systemTicker())
                 : http;
     }
 
@@ -54,13 +57,23 @@ class ProductCatalogConfiguration {
         return new HttpComponentsClientHttpRequestFactory(client);
     }
 
-    @Bean(destroyMethod = "close")
-    ExecutorService productCallsExecutor() {
-        return Executors.newVirtualThreadPerTaskExecutor();
+    /** Spring Boot applies it to its executor, so the trace id reaches the thread that makes each call. */
+    @Bean
+    TaskDecorator loggingContext() {
+        return task -> {
+            var context = MDC.getCopyOfContextMap();
+            return () -> {
+                if (context != null) {
+                    MDC.setContextMap(context);
+                }
+                task.run();
+            };
+        };
     }
 
     @Bean
-    GetSimilarProducts getSimilarProducts(ProductCatalog catalog, ExecutorService productCallsExecutor) {
-        return new GetSimilarProducts(catalog, productCallsExecutor);
+    GetSimilarProducts getSimilarProducts(ProductCatalog catalog, @Qualifier("applicationTaskExecutor") Executor executor,
+            SimilarProductsMetrics metrics) {
+        return new GetSimilarProducts(catalog, executor, metrics);
     }
 }

@@ -8,6 +8,8 @@ import com.similarproducts.domain.ProductUnavailableException;
 import com.similarproducts.domain.ProductUnavailableException.Reason;
 import java.io.InterruptedIOException;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
@@ -18,6 +20,8 @@ class HttpProductCatalog implements ProductCatalog {
 
     private static final ParameterizedTypeReference<List<String>> IDS = new ParameterizedTypeReference<>() {
     };
+
+    private static final Logger log = LoggerFactory.getLogger(HttpProductCatalog.class);
 
     private final RestClient restClient;
 
@@ -45,14 +49,23 @@ class HttpProductCatalog implements ProductCatalog {
         try {
             var product = restClient.get().uri("/product/{productId}", productId).retrieve().body(Product.class);
             if (product == null || product.id() == null || product.name() == null || product.price() == null) {
-                throw new ProductUnavailableException(productId, Reason.ERROR, null);
+                throw unavailable(productId, Reason.ERROR, null);
             }
             return product;
         } catch (HttpClientErrorException.NotFound e) {
-            throw new ProductUnavailableException(productId, Reason.NOT_FOUND, e);
+            throw unavailable(productId, Reason.NOT_FOUND, e);
         } catch (RestClientException e) {
-            throw new ProductUnavailableException(productId, reasonOf(e), e);
+            throw unavailable(productId, reasonOf(e), e);
         }
+    }
+
+    /** Logged here because only real calls get this far: remembered failures stay silent. */
+    private static ProductUnavailableException unavailable(String productId, Reason reason, Throwable cause) {
+        log.atWarn()
+                .addKeyValue("similarId", productId)
+                .addKeyValue("reason", reason)
+                .log("Product detail unavailable");
+        return new ProductUnavailableException(productId, reason, cause);
     }
 
     private static Reason reasonOf(Throwable failure) {

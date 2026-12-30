@@ -59,3 +59,9 @@ Mismas condiciones que la base: puerto 5000, mock recién reiniciado, una ejecuc
 - El p95 de `slow` y `verySlow` sigue en 2 s: cuando no hay fallo recordado (al empezar y al caducar), las peticiones esperan el timeout.
 - No hubo timeouts en productos sanos, así que `max-connections` se queda en 1000.
 - Cada omisión escribe un aviso en el log, también las recordadas: 17.600 líneas en la prueba. Conviene contarlas con métricas y bajar el nivel del log.
+
+## Con métricas y logs ajustados (2026-12-30)
+
+Mismas condiciones. 18.200 peticiones, 302 por segundo, p95 51 ms: sin cambio apreciable al exportar métricas. El log pasó de 17.600 avisos a 19 líneas, 5 de ellas `WARN`.
+
+Durante la prueba la alerta de respuestas parciales saltó, como se esperaba: la mayoría de escenarios incluyen productos que fallan.

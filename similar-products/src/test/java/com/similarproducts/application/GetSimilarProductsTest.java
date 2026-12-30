@@ -11,6 +11,7 @@ import com.similarproducts.domain.ProductUnavailableException.Reason;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.concurrent.BrokenBarrierException;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -23,6 +24,19 @@ import org.junit.jupiter.api.Test;
 class GetSimilarProductsTest {
 
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+
+    private final List<String> recorded = new CopyOnWriteArrayList<>();
+    private final SimilarProductsMetrics metrics = new SimilarProductsMetrics() {
+        @Override
+        public void omitted(Reason reason) {
+            recorded.add("omitted " + reason);
+        }
+
+        @Override
+        public void answered(boolean partial) {
+            recorded.add("answered partial=" + partial);
+        }
+    };
 
     @AfterEach
     void closeExecutor() {
@@ -77,7 +91,7 @@ class GetSimilarProductsTest {
             }
         };
 
-        assertThatThrownBy(() -> new GetSimilarProducts(catalog, executor).forProduct("9"))
+        assertThatThrownBy(() -> new GetSimilarProducts(catalog, executor, metrics).forProduct("9"))
                 .isInstanceOf(ProductNotFoundException.class);
     }
 
@@ -117,6 +131,18 @@ class GetSimilarProductsTest {
         assertThatThrownBy(() -> useCase.forProduct("9")).isInstanceOf(IllegalStateException.class);
     }
 
+    @Test
+    void reportsWhatWasOmittedAndWhetherTheAnswerWasPartial() {
+        useCase(List.of("1", "2"), id -> {
+            if (id.equals("2")) {
+                throw new ProductUnavailableException(id, Reason.NOT_FOUND, null);
+            }
+            return product(id);
+        }).forProduct("9");
+
+        assertThat(recorded).containsExactly("omitted NOT_FOUND", "answered partial=true");
+    }
+
     private GetSimilarProducts useCase(List<String> ids, Function<String, Product> details) {
         var catalog = new ProductCatalog() {
             @Override
@@ -129,7 +155,7 @@ class GetSimilarProductsTest {
                 return details.apply(productId);
             }
         };
-        return new GetSimilarProducts(catalog, executor);
+        return new GetSimilarProducts(catalog, executor, metrics);
     }
 
     private static Product product(String id) {

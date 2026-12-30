@@ -1,6 +1,6 @@
 # Decisiones de diseño
 
-Qué se ha decidido, por qué y qué se descartó. Implementado: base (E1), funcionalidad (E2), resiliencia (E3) y caché con recuerdo de fallos, medida en `PERFORMANCE.md` (E4). **Pendiente:** métricas, panel y alerta, y entrega.
+Qué se ha decidido, por qué y qué se descartó. Implementado: base (E1), funcionalidad (E2), resiliencia (E3) y caché y observabilidad (E4). **Pendiente:** entrega (E5).
 
 ## 0. Alcance
 
@@ -30,7 +30,10 @@ Qué se ha decidido, por qué y qué se descartó. Implementado: base (E1), func
 
 ## 3. Observabilidad
 
-- Logs estructurados con ID de traza, producto pedido, similar fallido, causa y duración.
+- Logs estructurados (JSON, formato ECS) con ID de traza, también devuelto en `X-Trace-Id`.
+- Cada fallo real se registra como `WARN` en el adaptador, con producto y causa. Las omisiones por petición, con el producto pedido, quedan en `DEBUG`; así los fallos recordados no llenan el log.
+- La duración no va en los logs: se mide como métrica.
+- Panel `Similar products`: respuestas parciales, omitidos por causa, latencia y llamadas a la API existente. Alerta si más del 10 % de las respuestas son parciales, visible en Grafana (sin canal de envío).
 - Métricas de omitidos por causa, latencias y errores, enviadas al InfluxDB del `docker-compose`, con panel y alerta en Grafana.
 - Los IDs de producto van en logs, no en etiquetas de métricas (dispararían el número de series).
 - **Evolución:** aviso por Slack o correo y trazabilidad distribuida (OpenTelemetry).
@@ -87,4 +90,4 @@ infrastructure/  HttpProductCatalog, CachedProductCatalog, configuración, métr
 ## Entorno local
 
 - El puerto 5000 debe estar libre. En macOS suele ocuparlo el receptor AirPlay.
-- Si el 3000 está ocupado, `docker-compose.grafana-port.yaml` publica Grafana en el 3002.
+- El panel y la alerta están en `shared/grafana/dashboards/similar-products.json`, junto al de k6. El Grafana del `docker-compose` usa el puerto 3000, que debe estar libre.
