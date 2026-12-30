@@ -1,6 +1,6 @@
 # Decisiones de diseño
 
-Qué se ha decidido, por qué y qué se descartó. Salvo la base del proyecto (E1), son decisiones de diseño todavía **pendientes de implementar**.
+Qué se ha decidido, por qué y qué se descartó. Implementado: la base (E1) y la funcionalidad (E2: caso de uso, cliente HTTP, endpoint y 404). **Pendiente:** timeouts, omisión de similares fallidos, 502, cabecera parcial y límite de conexiones (E3), y observabilidad, caché y entrega.
 
 ## 0. Alcance
 
