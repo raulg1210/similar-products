@@ -1,5 +1,6 @@
 package com.similarproducts.infrastructure;
 
+import com.github.benmanes.caffeine.cache.Ticker;
 import com.similarproducts.application.GetSimilarProducts;
 import com.similarproducts.domain.ProductCatalog;
 import java.util.concurrent.ExecutorService;
@@ -17,15 +18,19 @@ import org.springframework.web.client.RestClient;
 
 /** Wires the use case to its adapters, so that domain and application stay free of Spring. */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(ProductApiProperties.class)
+@EnableConfigurationProperties({ProductApiProperties.class, CacheProperties.class})
 class ProductCatalogConfiguration {
 
     @Bean
-    ProductCatalog productCatalog(RestClient.Builder builder, ProductApiProperties properties) {
-        return new HttpProductCatalog(builder
+    ProductCatalog productCatalog(RestClient.Builder builder, ProductApiProperties properties,
+            CacheProperties cache, ExecutorService productCallsExecutor) {
+        var http = new HttpProductCatalog(builder
                 .baseUrl(properties.baseUrl())
                 .requestFactory(requestFactory(properties))
                 .build());
+        return cache.enabled()
+                ? new CachedProductCatalog(http, cache, productCallsExecutor, Ticker.systemTicker())
+                : http;
     }
 
     private static HttpComponentsClientHttpRequestFactory requestFactory(ProductApiProperties properties) {

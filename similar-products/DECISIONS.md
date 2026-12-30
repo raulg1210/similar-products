@@ -1,6 +1,6 @@
 # Decisiones de diseño
 
-Qué se ha decidido, por qué y qué se descartó. Implementado: base (E1), funcionalidad (E2) y resiliencia (E3: timeouts, omisión de similares fallidos, 404, 502, cabecera parcial y límite de conexiones). **Pendiente:** métricas y panel, caché y recuerdo de fallos, medición con k6 y entrega.
+Qué se ha decidido, por qué y qué se descartó. Implementado: base (E1), funcionalidad (E2), resiliencia (E3) y caché con recuerdo de fallos, medida en `PERFORMANCE.md` (E4). **Pendiente:** métricas, panel y alerta, y entrega.
 
 ## 0. Alcance
 
@@ -42,11 +42,12 @@ Qué se ha decidido, por qué y qué se descartó. Implementado: base (E1), func
 - **Por qué:** un solo servicio y datos que caducan en segundos; no hay nada que compartir.
 - **Descartado:** Redis (añade un servicio que operar). Tendría sentido con muchas instancias que deban ver el mismo dato o con invalidación al cambiar un precio.
 - **Contrapartida:** precio y disponibilidad pueden tener hasta 30 s de antigüedad.
-- Se medirá con k6 con y sin caché.
+- Se implementa como decorador con `AsyncCache`: con hilos virtuales en Java 21, cargar dentro de una caché síncrona puede bloquear el hilo portador.
+- Medido con k6: de 94 a 302 peticiones por segundo (ver `PERFORMANCE.md`).
 
 ## 5. Productos que fallan: recordar el fallo 10 s
 
-- Un similar que da timeout o 500 se omite directamente durante 10 s (`failure-ttl`; `0s` lo desactiva).
+- Un similar que da timeout, 404 o 500 se omite directamente durante 10 s (`failure-ttl`; `0s` lo desactiva).
 - **Por qué:** evita esperar 2 s una y otra vez y no carga una API que ya va mal. La entrada solo guarda ID y causa.
 - **Es una mitigación, no una solución:** el problema está en la API existente.
 - **Descartado por ahora:** circuit breaker (uno global puede bloquear productos sanos; se valorará si las métricas muestran caídas de toda la API) y carga en segundo plano.

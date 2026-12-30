@@ -1,9 +1,11 @@
 package com.similarproducts;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.notFound;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.serverError;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -98,6 +100,19 @@ class SimilarProductsApiTest {
         existingApis.stubFor(get("/product/10/similarids").willReturn(okJson("[1]").withFixedDelay(2000)));
 
         assertThat(call("/product/10/similar").statusCode()).isEqualTo(502);
+    }
+
+    @Test
+    void doesNotCallTheExistingApisAgainForCachedData() throws Exception {
+        existingApis.stubFor(get("/product/20/similarids").willReturn(okJson("[21]")));
+        existingApis.stubFor(get("/product/21").willReturn(okJson(SHIRT)));
+
+        call("/product/20/similar");
+        var second = call("/product/20/similar");
+
+        assertThat(second.statusCode()).isEqualTo(200);
+        existingApis.verify(1, getRequestedFor(urlEqualTo("/product/20/similarids")));
+        existingApis.verify(1, getRequestedFor(urlEqualTo("/product/21")));
     }
 
     private HttpResponse<String> call(String path) throws IOException, InterruptedException {

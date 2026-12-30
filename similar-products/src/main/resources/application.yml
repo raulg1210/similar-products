@@ -15,3 +15,8 @@ similar-products:
     read-timeout: 2s
     pool-timeout: 500ms
     max-connections: 1000
+  cache:
+    enabled: true
+    ttl: 30s
+    failure-ttl: 10s
+    max-size: 10000
