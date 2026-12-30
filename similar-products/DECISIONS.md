@@ -83,6 +83,17 @@ infrastructure/  HttpProductCatalog, CachedProductCatalog, configuración, métr
 - **No se exige:** `./mvnw spring-boot:run` funciona igual.
 - **Descartado:** añadir la app al `docker-compose` dado, para no modificarlo.
 
+## 9. Forma de trabajo
+
+Al ser una prueba hecha por una sola persona, los commits van directos a `main`, uno por épica. **Con un equipo real** se trabajaría por ramas de forma organizada:
+
+- `main` protegida y siempre desplegable; nadie sube directamente.
+- Una rama corta por tarea (`feature/…`, `fix/…`), ligada a su ticket.
+- Pull request con revisión de al menos una persona antes de integrar.
+- CI en cada pull request: compilación y tests; como evolución, umbral de cobertura y análisis estático.
+- Commits pequeños con mensajes convencionales (`feat:`, `fix:`, `perf:`, `docs:`), como los de este repositorio.
+- Versiones etiquetadas y despliegue desde `main`.
+
 ## Comportamiento observado en los mocks (E1)
 
 | Llamada | Resultado |
