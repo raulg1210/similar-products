@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.similarproducts.domain.Product;
 import com.similarproducts.domain.ProductCatalog;
 import com.similarproducts.domain.ProductNotFoundException;
+import com.similarproducts.domain.ProductUnavailableException;
+import com.similarproducts.domain.ProductUnavailableException.Reason;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.concurrent.BrokenBarrierException;
@@ -31,21 +33,22 @@ class GetSimilarProductsTest {
     void returnsDetailsInSimilarityOrder() {
         var useCase = useCase(List.of("3", "1", "2"), GetSimilarProductsTest::product);
 
-        assertThat(useCase.forProduct("9")).extracting(Product::id).containsExactly("3", "1", "2");
+        assertThat(useCase.forProduct("9").products()).extracting(Product::id).containsExactly("3", "1", "2");
     }
 
     @Test
     void asksForEachSimilarProductOnlyOnce() {
         var useCase = useCase(List.of("2", "3", "2"), GetSimilarProductsTest::product);
 
-        assertThat(useCase.forProduct("9")).extracting(Product::id).containsExactly("2", "3");
+        assertThat(useCase.forProduct("9").products()).extracting(Product::id).containsExactly("2", "3");
     }
 
     @Test
     void returnsEmptyListWhenThereAreNoSimilarProducts() {
         var useCase = useCase(List.of(), GetSimilarProductsTest::product);
 
-        assertThat(useCase.forProduct("9")).isEmpty();
+        assertThat(useCase.forProduct("9").products()).isEmpty();
+        assertThat(useCase.forProduct("9").partial()).isFalse();
     }
 
     @Test
@@ -57,7 +60,7 @@ class GetSimilarProductsTest {
             return product(id);
         });
 
-        assertThat(useCase.forProduct("9")).hasSize(3);
+        assertThat(useCase.forProduct("9").products()).hasSize(3);
     }
 
     @Test
@@ -76,6 +79,42 @@ class GetSimilarProductsTest {
 
         assertThatThrownBy(() -> new GetSimilarProducts(catalog, executor).forProduct("9"))
                 .isInstanceOf(ProductNotFoundException.class);
+    }
+
+    @Test
+    void leavesOutUnavailableProductsAndMarksTheResultAsPartial() {
+        var useCase = useCase(List.of("1", "2", "3"), id -> {
+            if (id.equals("2")) {
+                throw new ProductUnavailableException(id, Reason.TIMEOUT, null);
+            }
+            return product(id);
+        });
+
+        var result = useCase.forProduct("9");
+
+        assertThat(result.products()).extracting(Product::id).containsExactly("1", "3");
+        assertThat(result.partial()).isTrue();
+    }
+
+    @Test
+    void returnsAnEmptyPartialResultWhenAllSimilarProductsFail() {
+        var useCase = useCase(List.of("1", "2"), id -> {
+            throw new ProductUnavailableException(id, Reason.ERROR, null);
+        });
+
+        var result = useCase.forProduct("9");
+
+        assertThat(result.products()).isEmpty();
+        assertThat(result.partial()).isTrue();
+    }
+
+    @Test
+    void doesNotHideUnexpectedErrors() {
+        var useCase = useCase(List.of("1"), id -> {
+            throw new IllegalStateException("bug");
+        });
+
+        assertThatThrownBy(() -> useCase.forProduct("9")).isInstanceOf(IllegalStateException.class);
     }
 
     private GetSimilarProducts useCase(List<String> ids, Function<String, Product> details) {

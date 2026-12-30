@@ -1,6 +1,6 @@
 # Decisiones de diseño
 
-Qué se ha decidido, por qué y qué se descartó. Implementado: la base (E1) y la funcionalidad (E2: caso de uso, cliente HTTP, endpoint y 404). **Pendiente:** timeouts, omisión de similares fallidos, 502, cabecera parcial y límite de conexiones (E3), y observabilidad, caché y entrega.
+Qué se ha decidido, por qué y qué se descartó. Implementado: base (E1), funcionalidad (E2) y resiliencia (E3: timeouts, omisión de similares fallidos, 404, 502, cabecera parcial y límite de conexiones). **Pendiente:** métricas y panel, caché y recuerdo de fallos, medición con k6 y entrega.
 
 ## 0. Alcance
 
@@ -10,7 +10,7 @@ Qué se ha decidido, por qué y qué se descartó. Implementado: la base (E1) y 
 
 - **Por qué:** el servicio pasa casi todo el tiempo esperando a otra API. Los hilos virtuales abaratan esa espera y mantienen un código secuencial, fácil de leer y depurar.
 - **Descartado:** pool de hilos clásico (se agota con dependencias lentas); WebFlux (potente, pero el código reactivo es más difícil de leer y mantener).
-- **Contrapartida:** los hilos virtuales no limitan nada, así que las conexiones salientes tendrán un máximo configurable.
+- **Contrapartida:** los hilos virtuales no limitan nada, así que las conexiones salientes tienen un máximo configurable (Apache HttpClient, sin reintentos automáticos). El valor inicial, 1000, se ajustará con k6.
 - **Versiones:** Spring Boot 4.2.1, Java 21, Maven Wrapper.
 
 ## 2. Fallos y contrato

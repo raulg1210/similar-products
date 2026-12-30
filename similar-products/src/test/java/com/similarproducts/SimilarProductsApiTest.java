@@ -3,6 +3,7 @@ package com.similarproducts;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.notFound;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.serverError;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -31,7 +32,11 @@ class SimilarProductsApiTest {
     @DynamicPropertySource
     static void pointToWireMock(DynamicPropertyRegistry registry) {
         registry.add("similar-products.api.base-url", existingApis::baseUrl);
+        registry.add("similar-products.api.read-timeout", () -> "300ms");
     }
+
+    private static final String SHIRT = """
+            {"id":"1","name":"Shirt","price":9.99,"availability":true}""";
 
     @LocalServerPort
     int port;
@@ -51,6 +56,7 @@ class SimilarProductsApiTest {
         var response = call("/product/1/similar");
 
         assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.headers().firstValue("X-Partial-Response")).isEmpty();
         JsonAssert.comparator(JsonCompareMode.STRICT).assertIsMatch(
                 """
                 [{"id":"3","name":"Blazer","price":29.99,"availability":false},
@@ -63,6 +69,35 @@ class SimilarProductsApiTest {
         existingApis.stubFor(get("/product/99/similarids").willReturn(notFound()));
 
         assertThat(call("/product/99/similar").statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void leavesOutSimilarProductsThatFailOrAreTooSlow() throws Exception {
+        existingApis.stubFor(get("/product/4/similarids").willReturn(okJson("[1,5,6,7]")));
+        existingApis.stubFor(get("/product/1").willReturn(okJson(SHIRT)));
+        existingApis.stubFor(get("/product/5").willReturn(notFound()));
+        existingApis.stubFor(get("/product/6").willReturn(serverError()));
+        existingApis.stubFor(get("/product/7").willReturn(okJson(SHIRT).withFixedDelay(2000)));
+
+        var response = call("/product/4/similar");
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.headers().firstValue("X-Partial-Response")).hasValue("true");
+        JsonAssert.comparator(JsonCompareMode.STRICT).assertIsMatch("[" + SHIRT + "]", response.body());
+    }
+
+    @Test
+    void returnsBadGatewayWhenTheSimilarIdsFail() throws Exception {
+        existingApis.stubFor(get("/product/8/similarids").willReturn(serverError()));
+
+        assertThat(call("/product/8/similar").statusCode()).isEqualTo(502);
+    }
+
+    @Test
+    void returnsBadGatewayWhenTheSimilarIdsAreTooSlow() throws Exception {
+        existingApis.stubFor(get("/product/10/similarids").willReturn(okJson("[1]").withFixedDelay(2000)));
+
+        assertThat(call("/product/10/similar").statusCode()).isEqualTo(502);
     }
 
     private HttpResponse<String> call(String path) throws IOException, InterruptedException {

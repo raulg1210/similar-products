@@ -11,3 +11,7 @@ spring:
 similar-products:
   api:
     base-url: http://localhost:3001
+    connect-timeout: 500ms
+    read-timeout: 2s
+    pool-timeout: 500ms
+    max-connections: 1000
