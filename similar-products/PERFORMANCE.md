@@ -65,3 +65,7 @@ Mismas condiciones que la base: puerto 5000, mock recién reiniciado, una ejecuc
 Mismas condiciones. 18.200 peticiones, 302 por segundo, p95 51 ms: sin cambio apreciable al exportar métricas. El log pasó de 17.600 avisos a 19 líneas, 5 de ellas `WARN`.
 
 Durante la prueba la alerta de respuestas parciales saltó, como se esperaba: la mayoría de escenarios incluyen productos que fallan.
+
+## En contenedor (2026-12-30)
+
+Imagen del `Dockerfile`, puerto 5000, mock recién reiniciado: 18.200 peticiones, 301 por segundo, p95 59 ms. Sin errores en la app.

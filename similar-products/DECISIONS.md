@@ -1,6 +1,6 @@
 # Decisiones de diseño
 
-Qué se ha decidido, por qué y qué se descartó. Implementado: base (E1), funcionalidad (E2), resiliencia (E3) y caché y observabilidad (E4). **Pendiente:** entrega (E5).
+Qué se ha decidido, por qué y qué se descartó. Implementado: base (E1), funcionalidad (E2), resiliencia (E3), caché y observabilidad (E4) y entrega (E5).
 
 ## 0. Alcance
 
@@ -75,6 +75,13 @@ infrastructure/  HttpProductCatalog, CachedProductCatalog, configuración, métr
 - Integración con WireMock: 200 en orden, omitidos, timeout, 404, 502 y caché.
 - Carga con el k6 dado. k6 no comprueba el contenido, así que las respuestas se revisan aparte.
 - **Evolución:** umbral de cobertura en un futuro CI/CD.
+
+## 8. Entrega: Dockerfile opcional
+
+- **Por qué:** quien evalúa ya necesita Docker para los mocks y k6; así puede ejecutar la app sin instalar Java 21.
+- Dos fases, para que la imagen final lleve solo el entorno de ejecución, y usuario sin privilegios.
+- **No se exige:** `./mvnw spring-boot:run` funciona igual.
+- **Descartado:** añadir la app al `docker-compose` dado, para no modificarlo.
 
 ## Comportamiento observado en los mocks (E1)
 
