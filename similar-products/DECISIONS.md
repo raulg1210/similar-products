@@ -1,0 +1,89 @@
+# Decisiones de diseño
+
+Qué se ha decidido, por qué y qué se descartó. Salvo la base del proyecto (E1), son decisiones de diseño todavía **pendientes de implementar**.
+
+## 0. Alcance
+
+`GET /product/{productId}/similar` en el puerto 5000, según `similarProducts.yaml`, consumiendo las dos APIs de `existingApis.yaml`. Se evalúa claridad y mantenibilidad, rendimiento y resiliencia. Nos ceñimos a lo pedido; lo demás queda como evolución.
+
+## 1. Concurrencia: Spring MVC con hilos virtuales (Java 21)
+
+- **Por qué:** el servicio pasa casi todo el tiempo esperando a otra API. Los hilos virtuales abaratan esa espera y mantienen un código secuencial, fácil de leer y depurar.
+- **Descartado:** pool de hilos clásico (se agota con dependencias lentas); WebFlux (potente, pero el código reactivo es más difícil de leer y mantener).
+- **Contrapartida:** los hilos virtuales no limitan nada, así que las conexiones salientes tendrán un máximo configurable.
+- **Versiones:** Spring Boot 4.2.1, Java 21, Maven Wrapper.
+
+## 2. Fallos y contrato
+
+| Caso | Respuesta |
+|---|---|
+| El producto consultado no existe (`similarids` da 404) | `404` |
+| Un similar da 404, 500 o supera el timeout | se omite |
+| Fallan todos los similares | `200` con `[]` |
+| Falla `similarids` (500 o timeout) | `502` |
+
+- Timeout de lectura de 2 s, configurable.
+- **Por qué:** un similar es información complementaria; es mejor devolver parte que nada. Si no se sabe cuáles son, devolver `[]` sería falso.
+- Cuando se omite algo se añade la cabecera `X-Partial-Response: true`, sin cambiar el cuerpo del contrato.
+- El orden de similitud se conserva y no hay duplicados. Los IDs llegan como número y el contrato los define como texto.
+- **Contrapartida:** con 2 s se descartan productos que tardan 5 s o más.
+
+## 3. Observabilidad
+
+- Logs estructurados con ID de traza, producto pedido, similar fallido, causa y duración.
+- Métricas de omitidos por causa, latencias y errores, enviadas al InfluxDB del `docker-compose`, con panel y alerta en Grafana.
+- Los IDs de producto van en logs, no en etiquetas de métricas (dispararían el número de series).
+- **Evolución:** aviso por Slack o correo y trazabilidad distribuida (OpenTelemetry).
+
+## 4. Caché: Caffeine
+
+- Configurable en YAML: activable, TTL de 30 s para datos correctos, `max-size`.
+- Peticiones simultáneas al mismo ID generan una sola llamada.
+- **Por qué:** un solo servicio y datos que caducan en segundos; no hay nada que compartir.
+- **Descartado:** Redis (añade un servicio que operar). Tendría sentido con muchas instancias que deban ver el mismo dato o con invalidación al cambiar un precio.
+- **Contrapartida:** precio y disponibilidad pueden tener hasta 30 s de antigüedad.
+- Se medirá con k6 con y sin caché.
+
+## 5. Productos que fallan: recordar el fallo 10 s
+
+- Un similar que da timeout o 500 se omite directamente durante 10 s (`failure-ttl`; `0s` lo desactiva).
+- **Por qué:** evita esperar 2 s una y otra vez y no carga una API que ya va mal. La entrada solo guarda ID y causa.
+- **Es una mitigación, no una solución:** el problema está en la API existente.
+- **Descartado por ahora:** circuit breaker (uno global puede bloquear productos sanos; se valorará si las métricas muestran caídas de toda la API) y carga en segundo plano.
+
+## 6. Estructura: hexagonal ligera en un módulo
+
+```
+api/             SimilarProductsController, ErrorHandler
+application/     GetSimilarProducts
+domain/          Product, ProductCatalog (puerto)
+infrastructure/  HttpProductCatalog, CachedProductCatalog, configuración, métricas
+```
+
+- Patrones: puertos y adaptadores, adaptador, decorador (caché) e inyección por constructor.
+- Principios: SOLID, KISS y YAGNI. No se añaden patrones sin un caso real.
+- **Descartado:** capas clásicas (la lógica queda ligada a HTTP) y varios módulos Maven (excesivo para un endpoint).
+- La hexagonal ayuda a que crezca el código; el tráfico depende de no tener estado, la concurrencia, la caché, los límites y los recursos.
+
+## 7. Tests
+
+- Unitarios (JUnit 5, catálogo falso) con TDD en el caso de uso.
+- Integración con WireMock: 200 en orden, omitidos, timeout, 404, 502 y caché.
+- Carga con el k6 dado. k6 no comprueba el contenido, así que las respuestas se revisan aparte.
+- **Evolución:** umbral de cobertura en un futuro CI/CD.
+
+## Comportamiento observado en los mocks (E1)
+
+| Llamada | Resultado |
+|---|---|
+| `similarids` de 1 a 5 | 200, lista de números |
+| `similarids` de un producto inexistente (99) | 404 |
+| detalle 1, 2, 4 | 200, inmediato |
+| detalle 3 / 100 / 1000 | 200 a los 0,1 s / 1 s / 5 s |
+| detalle 10000 | sin respuesta en 3 s (el mock define 50 s) |
+| detalle 5 / 6 | 404 / 500 |
+
+## Entorno local
+
+- El puerto 5000 debe estar libre. En macOS suele ocuparlo el receptor AirPlay.
+- Si el 3000 está ocupado, `docker-compose.grafana-port.yaml` publica Grafana en el 3002.

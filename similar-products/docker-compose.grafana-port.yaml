@@ -1,0 +1,7 @@
+# Optional: use it only if port 3000 is already taken on your machine.
+# Run from the repository root:
+#   docker compose -f docker-compose.yaml -f similar-products/docker-compose.grafana-port.yaml up -d simulado influxdb grafana
+services:
+  grafana:
+    ports: !override
+      - "${GRAFANA_PORT:-3002}:3000"
