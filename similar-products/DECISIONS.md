@@ -94,6 +94,24 @@ Al ser una prueba hecha por una sola persona, los commits van directos a `main`,
 - Commits pequeños con mensajes convencionales (`feat:`, `fix:`, `perf:`, `docs:`), como los de este repositorio.
 - Versiones etiquetadas y despliegue desde `main`.
 
+## 10. Complejidad algorítmica
+
+Criterio: ninguna operación supera O(n), siendo `n` el número de similares que devuelve la API.
+
+| Operación | Dónde | Tiempo |
+|---|---|---|
+| Quitar IDs repetidos (`distinct`, con conjunto hash) | `GetSimilarProducts` | O(n) |
+| Lanzar las llamadas, esperar los resultados y descartar los fallidos | `GetSimilarProducts` | O(n) |
+| Leer, guardar y expulsar en caché (tabla hash) | `CachedProductCatalog` | O(1) |
+| Métricas y cabeceras | controlador y métricas | O(1) |
+| Clasificar un error recorriendo sus causas (unas pocas) | `HttpProductCatalog` | O(1) en la práctica |
+
+- **Por petición: O(n) en tiempo y en memoria.** Son pasadas consecutivas, sin bucles anidados ni ordenaciones: el orden de similitud ya viene de la API.
+- **O(1) en la caché es el caso medio**; con muchas colisiones, el mapa de Java baja a O(log n).
+- **Trabajo no es espera:** las `n` llamadas van en paralelo, así que se tarda aproximadamente lo que la más lenta.
+- **Memoria de la caché:** acotada por `max-size` en cada una de las dos cachés.
+- **`n` no tiene tope:** miles de similares serían miles de llamadas, frenadas solo por el límite de conexiones. Si fuera un caso real, se limitaría.
+
 ## Comportamiento observado en los mocks (E1)
 
 | Llamada | Resultado |
